@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TP7 — Secure University Student Smart Card</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <h1>USTHB Smart Card Terminal</h1>
+        <p class="subtitle">TP7 — Java Card Applet (<code>StudentCardApplet</code>) running on <strong>jCardSim</strong></p>
+      </div>
+      <div class="toolbar-actions">
+        <button id="btnWarmReset" class="btn btn-secondary" title="Power reset / deselect applet (keeps try counter & block state)">Warm Reset (Deselect)</button>
+        <button id="btnResetCard" class="btn btn-primary" title="Insert a fresh virtual card (resets applet & tries)">Insert New Card</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="feedbackBanner" class="banner banner-info" role="status">
+      Virtual smart card connected to jCardSim. Default demo PIN: <strong>1234</strong>.
+    </div>
+
+    <section class="grid-top">
+      <!-- Virtual Smart Card Visual -->
+      <article class="card-panel">
+        <div class="smartcard-visual" id="cardVisual">
+          <div class="card-header-row">
+            <span class="uni-badge">USTHB UNIVERSITY</span>
+            <span id="badgeCardState" class="pill pill-active">ACTIVE</span>
+          </div>
+          <div class="card-chip-row">
+            <div class="emv-chip" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+            </div>
+            <div class="aid-meta">
+              <div class="aid-label">Java Card AID</div>
+              <div class="aid-value">F0 00 00 00 01 01</div>
+            </div>
+          </div>
+          <div class="card-holder-info">
+            <div class="holder-name" id="cardHolderName">Locked — Authenticate with PIN</div>
+            <div class="holder-id" id="cardHolderId">ID: •••••••••••••••</div>
+          </div>
+          <div class="card-footer-row">
+            <span id="badgeAuthState" class="pill pill-locked">UNAUTHENTICATED</span>
+            <span class="tries-indicator">PIN Tries: <strong id="triesValue">3 / 3</strong></span>
+          </div>
+        </div>
+
+        <div class="status-actions">
+          <button id="btnRefreshStatus" class="btn btn-outline">Refresh Status (0x50)</button>
+          <button id="btnLogout" class="btn btn-danger-outline">Logout (0x60)</button>
+        </div>
+      </article>
+
+      <!-- PIN Authentication & Change PIN -->
+      <article class="panel">
+        <h2>PIN Authentication (<code>OwnerPIN</code>)</h2>
+        <div class="form-row">
+          <label for="pinInput">4-Digit PIN (<code>INS 0x20</code>)</label>
+          <div class="input-group">
+            <input id="pinInput" type="password" inputmode="numeric" maxlength="6" placeholder="e.g. 1234" autocomplete="off">
+            <button id="btnVerifyPin" class="btn btn-primary">Verify PIN</button>
+          </div>
+          <p class="hint">3 incorrect attempts immediately block the card (<code>0x6983</code>). Malformed lengths return <code>0x6A80</code> without consuming tries.</p>
+        </div>
+
+        <hr class="divider">
+
+        <h2>Change PIN (<code>INS 0x24</code>)</h2>
+        <div class="change-pin-grid">
+          <div>
+            <label for="oldPinInput">Current PIN</label>
+            <input id="oldPinInput" type="password" inputmode="numeric" maxlength="6" placeholder="Old PIN" autocomplete="off">
+          </div>
+          <div>
+            <label for="newPinInput">New PIN</label>
+            <input id="newPinInput" type="password" inputmode="numeric" maxlength="6" placeholder="New PIN" autocomplete="off">
+          </div>
+        </div>
+        <button id="btnChangePin" class="btn btn-secondary full-width">Change PIN</button>
+      </article>
+    </section>
+
+    <section class="grid-middle">
+      <!-- Student Identification -->
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Student Identification (<code>INS 0x30</code>)</h2>
+          <button id="btnGetStudent" class="btn btn-primary">Get Student Info</button>
+        </div>
+        <dl class="kv-list" id="studentInfoList">
+          <div><dt>Student ID</dt><dd id="fieldStudentId">—</dd></div>
+          <div><dt>Student Name</dt><dd id="fieldStudentName">—</dd></div>
+          <div><dt>Card Type</dt><dd id="fieldCardType">—</dd></div>
+          <div><dt>Card Status</dt><dd id="fieldCardStatus">—</dd></div>
+        </dl>
+      </article>
+
+      <!-- University Area Access Control -->
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Access Control (<code>INS 0x40</code>)</h2>
+          <span class="badge-note">Enforced on-card</span>
+        </div>
+        <p class="hint">Each button sends a real <code>CHECK_ACCESS</code> APDU with area code <code>P1</code> to <code>StudentCardApplet</code>.</p>
+        <div class="access-grid">
+          <button class="btn-area" data-area="LIBRARY">
+            <span class="area-title">Library</span>
+            <span class="area-code">P1 = 0x01</span>
+          </button>
+          <button class="btn-area" data-area="CLASSROOM">
+            <span class="area-title">Classroom</span>
+            <span class="area-code">P1 = 0x02</span>
+          </button>
+          <button class="btn-area" data-area="SERVER_ROOM">
+            <span class="area-title">Server Room</span>
+            <span class="area-code">P1 = 0x03</span>
+          </button>
+          <button class="btn-area" data-area="ADMINISTRATION_ROOM">
+            <span class="area-title">Administration Room</span>
+            <span class="area-code">P1 = 0x04</span>
+          </button>
+        </div>
+        <div id="accessResultBox" class="access-result">No access check performed yet.</div>
+      </article>
+    </section>
+
+    <!-- Live APDU Command & Response Log -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>APDU Command &amp; Response Log</h2>
+        <button id="btnClearLog" class="btn btn-outline btn-sm">Clear Log</button>
+      </div>
+      <p class="hint">Real ISO 7816-4 APDUs exchanged with jCardSim. PIN bytes are masked as <code>**</code>.</p>
+      <div class="table-wrap">
+        <table class="apdu-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Operation</th>
+              <th>Command APDU (Hex)</th>
+              <th>Response Data</th>
+              <th>SW</th>
+              <th>Meaning</th>
+            </tr>
+          </thead>
+          <tbody id="apduLogBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    Software simulation using <strong>jCardSim 3.0.5.11</strong> (not a physical smart card or certified secure element).
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
