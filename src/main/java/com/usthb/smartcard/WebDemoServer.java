@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.usthb.smartcard.SmartCardSimulator.ApduResult;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -23,6 +24,7 @@ import java.util.regex.Pattern;
  * Security notes:
  * - Every authentication and access-control decision is executed by StudentCardApplet inside jCardSim.
  * - PIN values are never logged by the server and are masked in APDU command logs.
+ * - Incoming HTTP request bodies are capped at 4096 bytes (HTTP 413 Payload Too Large).
  *
  * Run in Codespaces with:
  *   mvn -q compile exec:java -Dexec.mainClass="com.usthb.smartcard.WebDemoServer"
@@ -30,6 +32,7 @@ import java.util.regex.Pattern;
 public class WebDemoServer {
 
     private static final int DEFAULT_PORT = 8080;
+    static final int MAX_BODY_BYTES = 4096;
     private static final Pattern JSON_STRING_FIELD =
             Pattern.compile("\"([A-Za-z0-9_]+)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
 
@@ -83,7 +86,9 @@ public class WebDemoServer {
 
     private void handleVerifyPin(HttpExchange ex) throws IOException {
         if (!requireMethod(ex, "POST")) return;
-        Map<String, String> body = parseFlatJson(readBody(ex));
+        String rawBody = readBodyOrSend413(ex);
+        if (rawBody == null) return;
+        Map<String, String> body = parseFlatJson(rawBody);
         if (body == null || !body.containsKey("pin")) {
             sendErrorJson(ex, 400, "Missing required JSON field: 'pin'");
             return;
@@ -95,7 +100,9 @@ public class WebDemoServer {
 
     private void handleChangePin(HttpExchange ex) throws IOException {
         if (!requireMethod(ex, "POST")) return;
-        Map<String, String> body = parseFlatJson(readBody(ex));
+        String rawBody = readBodyOrSend413(ex);
+        if (rawBody == null) return;
+        Map<String, String> body = parseFlatJson(rawBody);
         if (body == null || !body.containsKey("oldPin") || !body.containsKey("newPin")) {
             sendErrorJson(ex, 400, "Missing required JSON fields: 'oldPin' and 'newPin'");
             return;
@@ -114,7 +121,9 @@ public class WebDemoServer {
 
     private void handleAccess(HttpExchange ex) throws IOException {
         if (!requireMethod(ex, "POST")) return;
-        Map<String, String> body = parseFlatJson(readBody(ex));
+        String rawBody = readBodyOrSend413(ex);
+        if (rawBody == null) return;
+        Map<String, String> body = parseFlatJson(rawBody);
         if (body == null || !body.containsKey("area")) {
             sendErrorJson(ex, 400, "Missing required JSON field: 'area'");
             return;
@@ -197,9 +206,26 @@ public class WebDemoServer {
         return true;
     }
 
-    private String readBody(HttpExchange ex) throws IOException {
+    /**
+     * Reads at most MAX_BODY_BYTES from the request stream.
+     * If the payload exceeds the limit, drains safely without buffering unbounded memory,
+     * sends HTTP 413 Payload Too Large, and returns null.
+     */
+    private String readBodyOrSend413(HttpExchange ex) throws IOException {
         try (InputStream is = ex.getRequestBody()) {
-            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] chunk = new byte[1024];
+            int total = 0;
+            int read;
+            while ((read = is.read(chunk)) != -1) {
+                total += read;
+                if (total > MAX_BODY_BYTES) {
+                    sendErrorJson(ex, 413, "Payload too large (limit: " + MAX_BODY_BYTES + " bytes)");
+                    return null;
+                }
+                out.write(chunk, 0, read);
+            }
+            return out.toString(StandardCharsets.UTF_8);
         }
     }
 
