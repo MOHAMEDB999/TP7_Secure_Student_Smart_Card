@@ -4,7 +4,7 @@
 
 University assignment: *TP7 — Projets de programmation des cartes à puce (Smart Cards)*.
 
-This project implements a genuine Java Card applet (`StudentCardApplet`) running inside **jCardSim** (Java Card 3.0.5 Classic API simulator), tested with **JUnit 5** and **Apache Maven** on **Java 17**. It requires **no physical smart card, no card reader, no paid services, and no desktop IDE**.
+This project implements a genuine Java Card applet (`StudentCardApplet`) running inside **jCardSim** (Java Card 3.0.5 Classic API simulator), wrapped by a host simulator (`SmartCardSimulator`), a CLI demo (`DemoRunner`), and an interactive browser dashboard (`WebDemoServer` + HTML/CSS/JS). It requires **no physical smart card, no card reader, no paid services, and no desktop IDE**.
 
 > **Important limitation:** jCardSim is a software simulator for the Java Card Runtime Environment (JCRE), not a physical smart card or a certified secure element. No CAP file has been deployed to hardware.
 
@@ -15,10 +15,10 @@ This project implements a genuine Java Card applet (`StudentCardApplet`) running
 | Stage | Scope | Tag | Status |
 |---|---|---|---|
 | **Stage 1** | Maven, jCardSim, devcontainer, `StudentCardApplet` lifecycle & basic APDU | `tp7-stage-1` | Verified (3/3 tests passed in GitHub Actions) |
-| **Stage 2** | `OwnerPIN` auth (`1234`), 3-try counter, blocking (`0x6983`), logout, deselection | `tp7-stage-2` | Verified on OpenJDK 17.0.21.1 (12/12 tests passed, `BUILD SUCCESS`) |
-| **Stage 3** | `GET_STUDENT_ID`, `CHECK_ACCESS`, `CHANGE_PIN`, 24 JUnit tests | *(pending verification)* | Implemented on `main` — awaiting `./run-tests.sh` verification in Codespaces |
-| **Stage 4** | `SmartCardSimulator`, `DemoRunner`, `WebDemoServer`, browser UI | — | Pending |
-| **Stage 5** | Full test suite, final French report, architecture diagram, ZIP archive | — | Pending |
+| **Stage 2** | `OwnerPIN` auth (`1234`), 3-try counter, blocking (`0x6983`), logout, deselection | `tp7-stage-2` | Verified in Codespaces (12/12 tests passed) |
+| **Stage 3** | `GET_STUDENT_ID`, `CHECK_ACCESS`, `CHANGE_PIN`, 24 JUnit tests | `tp7-stage-3` | Verified in Codespaces (24/24 tests passed) |
+| **Stage 4** | `SmartCardSimulator`, `DemoRunner`, `WebDemoServer`, browser UI, 42 JUnit tests | *(pending verification)* | Implemented on `main` — awaiting `./run-tests.sh` & live Codespaces check |
+| **Stage 5** | Full documentation, architecture diagram, French report, screenshots, ZIP archive | — | Pending |
 
 ---
 
@@ -27,73 +27,87 @@ This project implements a genuine Java Card applet (`StudentCardApplet`) running
 ```text
 TP7_Secure_Student_Smart_Card/
 ├── .devcontainer/
-│   └── devcontainer.json          # GitHub Codespaces (Java 17 + Maven + port 8080)
+│   └── devcontainer.json              # GitHub Codespaces (Java 17 + Maven + port 8080)
 ├── .github/workflows/
-│   └── ci.yml                     # Optional GitHub Actions CI (not required for dev)
+│   └── ci.yml                         # Optional GitHub Actions CI
 ├── docs/
-│   └── STAGE3_PLAN.md             # Stage 3 APDU specification & test checklist
+│   ├── STAGE3_PLAN.md                 # Stage 3 APDU specification & test checklist
+│   └── STAGE4_PLAN.md                 # Stage 4 architecture, endpoints & test plan
 ├── src/
-│   ├── main/java/com/usthb/smartcard/
-│   │   └── StudentCardApplet.java # Real Java Card applet (Stages 1–3)
+│   ├── main/
+│   │   ├── java/com/usthb/smartcard/
+│   │   │   ├── StudentCardApplet.java # Real Java Card applet (OwnerPIN + APDU handler)
+│   │   │   ├── SmartCardSimulator.java# jCardSim host wrapper (real CommandAPDU/ResponseAPDU)
+│   │   │   ├── DemoRunner.java        # Command-line demonstration
+│   │   │   └── WebDemoServer.java     # JDK 17 HTTP server + REST API
+│   │   └── resources/web/
+│   │       ├── index.html             # Interactive university smart-card dashboard
+│   │       ├── style.css              # Dashboard styling
+│   │       └── app.js                 # Browser client calling WebDemoServer REST API
 │   └── test/java/com/usthb/smartcard/
-│       └── StudentCardAppletTest.java # 24 JUnit 5 + jCardSim automated tests
-├── pom.xml                        # Java 17, com.klinec:jcardsim:3.0.5.11, JUnit 5.10.2
-├── run-tests.sh                   # Free local / Codespaces test runner script
+│       ├── StudentCardAppletTest.java # 24 JUnit 5 applet tests (Stages 1–3)
+│       ├── SmartCardSimulatorTest.java# 10 JUnit 5 simulator tests (Stage 4)
+│       └── WebDemoServerTest.java     # 8 JUnit 5 HTTP integration tests (Stage 4)
+├── pom.xml                            # Java 17, com.klinec:jcardsim:3.0.5.11, JUnit 5.10.2
+├── run-tests.sh                       # Free local / Codespaces test runner script
 └── README.md
 ```
 
 ---
 
-## Running Tests in GitHub Codespaces (Recommended — Free)
+## Quick Start in GitHub Codespaces (Free, Browser-Only)
 
-Development and testing do **not** depend on GitHub Actions hosted runners. Run tests directly inside **GitHub Codespaces** (or any environment with JDK 17 + Maven):
+### 1. Run the Complete Automated Test Suite (42 Tests)
 
-1. Open your Codespace and pull the latest commits:
-   ```bash
-   git pull origin main
-   chmod +x run-tests.sh
-   ./run-tests.sh
-   ```
-   Or run Maven directly:
-   ```bash
-   java -version
-   mvn -version
-   mvn -B clean test
-   ```
-
-### Expected Output (Stage 3 — 24 Tests)
-
-```text
-[INFO] Running com.usthb.smartcard.StudentCardAppletTest
-[INFO] Tests run: 24, Failures: 0, Errors: 0, Skipped: 0
-[INFO]
-[INFO] Results:
-[INFO]
-[INFO] Tests run: 24, Failures: 0, Errors: 0, Skipped: 0
-[INFO]
-[INFO] BUILD SUCCESS
+```bash
+git pull origin main
+chmod +x run-tests.sh
+./run-tests.sh
 ```
+
+Expected output: `Tests run: 42, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`.
+
+### 2. Run the Command-Line Demonstration (`DemoRunner`)
+
+```bash
+mvn -q compile exec:java -Dexec.mainClass="com.usthb.smartcard.DemoRunner"
+```
+
+### 3. Launch the Interactive Browser Interface (`WebDemoServer`)
+
+```bash
+mvn -q compile exec:java -Dexec.mainClass="com.usthb.smartcard.WebDemoServer"
+```
+
+Codespaces automatically forwards port **`8080`** (`Smart Card Web Demo`). Click **Open in Browser** when prompted (or open the **Ports** tab → port `8080` → globe icon).
 
 ---
 
-## Implemented APDU Commands (Stages 1–3)
+## REST API Endpoints (`WebDemoServer`)
 
-Proprietary class byte: `CLA = 0x80`  
-Applet AID: `F0 00 00 00 01 01`  
-Default demo PIN: `1234` (ASCII bytes `31 32 33 34`, max 3 attempts)
+Every endpoint executes real ISO 7816-4 APDUs against the live `StudentCardApplet` inside jCardSim. PIN values are never logged and are masked as `**` in `commandHex`.
 
-| Command | INS | P1 | APDU Example (Hex) | Auth Required | Expected SW | Response Data |
-|---|---|---|---|---|---|---|
-| Select Applet | `0xA4` | `0x04` | `00 A4 04 00 06 F0 00 00 00 01 01` | No | `0x9000` | *(none)* |
-| `VERIFY_PIN` | `0x20` | `0x00` | `80 20 00 00 04 31 32 33 34` | No | `0x9000` / `0x63Cx` / `0x6983` / `0x6A80` | *(none)* |
-| `CHANGE_PIN` | `0x24` | `0x00` | `80 24 00 00 08 31 32 33 34 35 36 37 38` | **Yes** | `0x9000` / `0x63Cx` / `0x6982` / `0x6983` / `0x6A80` | *(none)* |
-| `GET_STUDENT_ID` | `0x30` | `0x00` | `80 30 00 00` | **Yes** | `0x9000` / `0x6982` / `0x6983` | `ID=USTHB-2026-0001;NAME=Demo Student;TYPE=UNIVERSITY_STUDENT;STATUS=ACTIVE` |
-| `CHECK_ACCESS` (Library) | `0x40` | `0x01` | `80 40 01 00` | **Yes** | `0x9000` / `0x6982` / `0x6983` | `ALLOWED` |
-| `CHECK_ACCESS` (Classroom) | `0x40` | `0x02` | `80 40 02 00` | **Yes** | `0x9000` / `0x6982` / `0x6983` | `ALLOWED` |
-| `CHECK_ACCESS` (Server Room) | `0x40` | `0x03` | `80 40 03 00` | **Yes** | `0x9000` / `0x6982` / `0x6983` | `DENIED` |
-| `CHECK_ACCESS` (Admin Room) | `0x40` | `0x04` | `80 40 04 00` | **Yes** | `0x9000` / `0x6982` / `0x6983` | `DENIED` |
-| `CHECK_ACCESS` (Unknown) | `0x40` | `0x99` | `80 40 99 00` | **Yes** | `0x6A80` | *(none)* |
-| `GET_STATUS` | `0x50` | `0x00` | `80 50 00 00` | No | `0x9000` | `STATUS=ACTIVE\|BLOCKED;AUTH=0\|1;TRIES=<0..3>` |
-| `LOGOUT` | `0x60` | `0x00` | `80 60 00 00` | No | `0x9000` | *(none)* |
-| Unsupported INS | `0x99` | `0x00` | `80 99 00 00` | No | `0x6D00` | *(none)* |
-| Unsupported CLA | `0x50` | `0x00` | `00 50 00 00` | No | `0x6E00` | *(none)* |
+| Method | Endpoint | Request Body | Underlying APDU |
+|---|---|---|---|
+| `GET` | `/api/status` | *(none)* | `GET_STATUS` (`80 50 00 00`) |
+| `POST` | `/api/verify-pin` | `{"pin":"1234"}` | `VERIFY_PIN` (`80 20 00 00 04 ** ** ** **`) |
+| `POST` | `/api/change-pin` | `{"oldPin":"1234","newPin":"5678"}` | `CHANGE_PIN` (`80 24 00 00 08 ** ** ** ** ** ** ** **`) |
+| `GET` | `/api/student` | *(none)* | `GET_STUDENT_ID` (`80 30 00 00`) |
+| `POST` | `/api/access` | `{"area":"LIBRARY"}` | `CHECK_ACCESS` (`80 40 <P1> 00`) |
+| `POST` | `/api/logout` | *(none)* | `LOGOUT` (`80 60 00 00`) |
+| `POST` | `/api/card/reset` | *(none)* | Fresh jCardSim install + select + `GET_STATUS` |
+| `POST` | `/api/card/warm-reset` | *(none)* | Card power reset (`deselect()`) + select + `GET_STATUS` |
+
+---
+
+## Implemented APDU Commands (`CLA = 0x80`, AID `F00000000101`)
+
+| Command | INS | P1 | Auth Required | Expected SW | Response Data |
+|---|---|---|---|---|---|
+| Select Applet | `0xA4` | `0x04` | No | `0x9000` | *(none)* |
+| `VERIFY_PIN` | `0x20` | `0x00` | No | `0x9000` / `0x63Cx` / `0x6983` / `0x6A80` | *(none)* |
+| `CHANGE_PIN` | `0x24` | `0x00` | **Yes** | `0x9000` / `0x63Cx` / `0x6982` / `0x6983` / `0x6A80` | *(none)* |
+| `GET_STUDENT_ID` | `0x30` | `0x00` | **Yes** | `0x9000` / `0x6982` / `0x6983` | `ID=USTHB-2026-0001;NAME=Demo Student;TYPE=UNIVERSITY_STUDENT;STATUS=ACTIVE` |
+| `CHECK_ACCESS` | `0x40` | `0x01`–`0x04` | **Yes** | `0x9000` / `0x6982` / `0x6983` / `0x6A80` | `ALLOWED` (`0x01`,`0x02`) / `DENIED` (`0x03`,`0x04`) |
+| `GET_STATUS` | `0x50` | `0x00` | No | `0x9000` | `STATUS=ACTIVE\|BLOCKED;AUTH=0\|1;TRIES=<0..3>` |
+| `LOGOUT` | `0x60` | `0x00` | No | `0x9000` | *(none)* |
