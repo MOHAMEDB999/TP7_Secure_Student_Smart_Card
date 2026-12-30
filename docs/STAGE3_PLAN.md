@@ -1,37 +1,33 @@
-# Stage 3 Design Plan — Student Identification, Access Control & PIN Change
+# Stage 3 Specification & Implementation — Student Identification, Access Control & PIN Change
 
-> **Status:** Design prepared. No Stage 1 or Stage 2 Java code has been modified yet.
-
-This document specifies the exact APDU commands, security rules, and JUnit 5 test cases to implement inside `StudentCardApplet.java` and `StudentCardAppletTest.java` for **Stage 3**.
+> **Status:** Implemented in `StudentCardApplet.java` and `StudentCardAppletTest.java` (24 total JUnit 5 tests). Awaiting Java 17 + Maven execution (`./run-tests.sh`) in Codespaces before tagging `tp7-stage-3`.
 
 ---
 
-## 1. Security Gate
+## 1. Security Gate (`requireAuthenticated()`)
 
-Every protected command (`GET_STUDENT_ID`, `CHECK_ACCESS`, `CHANGE_PIN`) must execute this check **before** accessing protected data or updating card state:
+Every protected command (`GET_STUDENT_ID`, `CHECK_ACCESS`, `CHANGE_PIN`) executes this check inside `StudentCardApplet` before reading protected data or modifying state:
 
 1. If `pin.getTriesRemaining() == 0` → throw `0x6983` (`SW_AUTH_METHOD_BLOCKED`).
 2. If `!pin.isValidated()` → throw `0x6982` (`SW_SECURITY_STATUS_NOT_SATISFIED`).
 
 ---
 
-## 2. New APDU Commands (`CLA = 0x80`)
+## 2. Implemented APDU Commands (`CLA = 0x80`)
 
 ### A. `GET_STUDENT_ID` (`INS = 0x30`)
 - **Requires authentication:** Yes (`0x6982` if unauthenticated, `0x6983` if blocked).
-- **Request:** `80 30 00 00` (no command data).
-- **Response (`0x9000`):** ASCII key-value string (demo data only):
+- **Request:** `80 30 00 00`
+- **Response (`0x9000`):**
   ```text
   ID=USTHB-2026-0001;NAME=Demo Student;TYPE=UNIVERSITY_STUDENT;STATUS=ACTIVE
   ```
-- **Security note:** No student data is returned before `VERIFY_PIN` succeeds, or after `LOGOUT` / applet deselection.
 
 ### B. `CHECK_ACCESS` (`INS = 0x40`)
 - **Requires authentication:** Yes (`0x6982` if unauthenticated, `0x6983` if blocked).
-- **Decision location:** Executed inside `StudentCardApplet` (never in the browser or host alone).
-- **Area code (`P1` byte):**
+- **On-card policy (`P1` area code):**
 
-| Area | `P1` | Decision | Response Data (ASCII) | SW |
+| Area | `P1` | Decision | Response Data | SW |
 |---|---|---|---|---|
 | `LIBRARY` | `0x01` | ALLOWED | `ALLOWED` | `0x9000` |
 | `CLASSROOM` | `0x02` | ALLOWED | `ALLOWED` | `0x9000` |
@@ -42,28 +38,27 @@ Every protected command (`GET_STUDENT_ID`, `CHECK_ACCESS`, `CHANGE_PIN`) must ex
 ### C. `CHANGE_PIN` (`INS = 0x24`)
 - **Requires authentication:** Yes (`0x6982` if unauthenticated, `0x6983` if blocked).
 - **Request:** `80 24 00 00 08 <oldPIN: 4 ASCII digits> <newPIN: 4 ASCII digits>`
-  - Example (`1234` → `5678`): `80 24 00 00 08 31 32 33 34 35 36 37 38`
-- **Validation & behavior:**
-  1. Verify `Lc == 8` and `bytesRead == 8`, otherwise throw `0x6A80` (do not consume tries).
-  2. Validate that all 8 bytes are ASCII digits (`'0'`–`'9'`), otherwise throw `0x6A80`.
-  3. Verify `<oldPIN>` via `pin.check(buffer, OFFSET_CDATA, (byte) 4)`:
-     - On mismatch: decrement retry counter; throw `0x63Cx` (or `0x6983` if tries reach 0).
-  4. On match: call `pin.update(buffer, (short) (OFFSET_CDATA + 4), (byte) 4)` to update the stored PIN atomically.
-- **Security note:** Never return either PIN in the response or print it in logs.
+- **Validation & security:**
+  1. Rejects `Lc != 8`, `bytesRead != 8`, or non-digit bytes with `0x6A80` **without consuming PIN tries**.
+  2. Re-verifies `<oldPIN>` via `OwnerPIN.check()` (`0x63Cx` / `0x6983` on mismatch).
+  3. Updates PIN via `OwnerPIN.update()`, zeroes the APDU buffer slice containing PIN bytes, and clears the validated session flag so the holder must authenticate with the new PIN.
 
 ---
 
-## 3. Planned JUnit 5 Tests (Stage 3 Additions)
+## 3. Implemented JUnit 5 Tests (24 Total)
 
-To be added to `StudentCardAppletTest.java` (preserving all 12 Stage 1–2 tests):
-
-1. `TEST 5`: `GET_STUDENT_ID` without authentication → `0x6982` (empty data).
-2. `TEST 6`: `GET_STUDENT_ID` after authentication → `0x9000` with `USTHB-2026-0001`, `Demo Student`, `UNIVERSITY_STUDENT`, `ACTIVE`.
-3. `TEST 7`: `CHECK_ACCESS` for `LIBRARY` (`P1=0x01`) after auth → `0x9000`, `ALLOWED`.
-4. `TEST 8`: `CHECK_ACCESS` for `CLASSROOM` (`P1=0x02`) after auth → `0x9000`, `ALLOWED`.
-5. `TEST 9`: `CHECK_ACCESS` for `SERVER_ROOM` (`P1=0x03`) after auth → `0x9000`, `DENIED`.
-6. `TEST 9b`: `CHECK_ACCESS` for `ADMINISTRATION_ROOM` (`P1=0x04`) after auth → `0x9000`, `DENIED`.
-7. `TEST 9c`: `CHECK_ACCESS` without authentication → `0x6982`; unknown area code → `0x6A80`.
-8. `TEST 10`: `CHANGE_PIN` (`1234` → `5678`) → `0x9000`; after logout, `1234` → `0x63C2` and `5678` → `0x9000`.
-9. `TEST 10b`: `CHANGE_PIN` with malformed length/non-digits → `0x6A80`; wrong old PIN → `0x63C2`.
-10. `TEST 11`: `LOGOUT` resets session so `GET_STUDENT_ID`, `CHECK_ACCESS`, and `CHANGE_PIN` return `0x6982` until re-authenticated.
+- **Stage 1 baseline (3 tests):** initial `GET_STATUS`, unsupported INS (`0x6D00`), unsupported CLA (`0x6E00`).
+- **Stage 2 authentication (9 tests):** correct PIN, 1st/2nd/3rd wrong PINs, card blocking (`0x6983`), correct PIN after block, remaining attempt counter, malformed PIN format/length (`0x6A80`), auth state & logout, deselection cleanup without resetting retry counter.
+- **Stage 3 identification, access control & PIN change (12 tests):**
+  1. `testGetStudentIdWithoutAuthentication` (`0x6982`, empty data)
+  2. `testGetStudentIdAfterAuthentication` (`0x9000`, full student profile)
+  3. `testCheckAccessLibraryAllowed` (`0x9000`, `ALLOWED`)
+  4. `testCheckAccessClassroomAllowed` (`0x9000`, `ALLOWED`)
+  5. `testCheckAccessServerRoomDenied` (`0x9000`, `DENIED`)
+  6. `testCheckAccessAdministrationRoomDenied` (`0x9000`, `DENIED`)
+  7. `testCheckAccessWithoutAuthAndUnknownArea` (`0x6982` and `0x6A80`)
+  8. `testChangePinSuccess` (old PIN rejected `0x63C2`, new PIN accepted `0x9000`)
+  9. `testChangePinValidationAndWrongOldPin` (`0x6982`, `0x6A80` without burning tries, wrong old PIN `0x63C2`)
+  10. `testLogoutBlocksProtectedCommands` (`0x6982` on all protected commands until re-auth)
+  11. `testBlockedCardRejectsProtectedCommands` (`0x6983` on all protected commands)
+  12. `testDeselectBlocksProtectedCommands` (`0x6982` on all protected commands after reset/deselect)
