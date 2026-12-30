@@ -1,4 +1,4 @@
-
+package com.usthb.smartcard;
 
 import com.usthb.smartcard.SmartCardSimulator.ApduResult;
 
@@ -73,4 +73,4 @@ public class DemoRunner {
         }
         System.out.println();
     }
-}package com.usthb.smartcard;
+}
