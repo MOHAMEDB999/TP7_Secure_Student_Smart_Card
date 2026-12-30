@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Stage 4 automated HTTP integration tests for WebDemoServer backed by real jCardSim.
+ * Stage 4–5 automated HTTP integration tests for WebDemoServer backed by real jCardSim.
  */
 class WebDemoServerTest {
 
@@ -161,5 +161,40 @@ class WebDemoServerTest {
         assertEquals(400, post("/api/access", "not-json").statusCode());
         assertEquals(404, get("/api/does-not-exist").statusCode());
         assertEquals(404, get("/missing.html").statusCode());
+    }
+
+    @Test
+    @DisplayName("WebServer [9]: POST /api/card/warm-reset clears session while preserving decremented tries")
+    void testWarmResetEndpointPreservesTries() throws Exception {
+        assertTrue(post("/api/verify-pin", "{\"pin\":\"1234\"}").body().contains("AUTH=1"));
+
+        HttpResponse<String> warmReset1 = post("/api/card/warm-reset", "{}");
+        assertEquals(200, warmReset1.statusCode());
+        assertTrue(warmReset1.body().contains("STATUS=ACTIVE;AUTH=0;TRIES=3"));
+        assertTrue(get("/api/student").body().contains("\"swHex\":\"6982\""));
+
+        assertTrue(post("/api/verify-pin", "{\"pin\":\"0000\"}").body().contains("\"swHex\":\"63C2\""));
+        HttpResponse<String> warmReset2 = post("/api/card/warm-reset", "{}");
+        assertEquals(200, warmReset2.statusCode());
+        assertTrue(warmReset2.body().contains("STATUS=ACTIVE;AUTH=0;TRIES=2"));
+    }
+
+    @Test
+    @DisplayName("WebServer [10]: Malformed PIN returns 6A80 without consuming tries and oversized body returns 413")
+    void testMalformedPinAndOversizedBodyLimit() throws Exception {
+        HttpResponse<String> malformed = post("/api/verify-pin", "{\"pin\":\"12ab\"}");
+        assertEquals(200, malformed.statusCode());
+        assertTrue(malformed.body().contains("\"swHex\":\"6A80\""));
+        assertTrue(malformed.body().contains("TRIES=3"));
+
+        String oversized = "{\"pin\":\"" + "1".repeat(WebDemoServer.MAX_BODY_BYTES + 256) + "\"}";
+        HttpResponse<String> tooLarge = post("/api/verify-pin", oversized);
+        assertEquals(413, tooLarge.statusCode());
+        assertTrue(tooLarge.body().contains("\"success\":false"));
+
+        // Server remains healthy after rejecting oversized payload
+        HttpResponse<String> status = get("/api/status");
+        assertEquals(200, status.statusCode());
+        assertTrue(status.body().contains("STATUS=ACTIVE;AUTH=0;TRIES=3"));
     }
 }
