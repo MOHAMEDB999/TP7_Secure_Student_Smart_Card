@@ -9,8 +9,12 @@ import javacard.framework.Util;
 
 /**
  * StudentCardApplet — Java Card Applet for Secure University Student Smart Card.
+ *
+ * Stage 1: Applet lifecycle (install, select), CLA validation, basic APDU communication.
  * Stage 2: OwnerPIN authentication, 3-attempt retry counter, card blocking (0x6983),
- * session state tracking, logout, and deselection cleanup.
+ *          session state tracking, logout, and deselection cleanup.
+ * Stage 3: Protected student identification (GET_STUDENT_ID), on-card access control
+ *          (CHECK_ACCESS), and authenticated PIN modification (CHANGE_PIN).
  */
 public class StudentCardApplet extends Applet {
 
@@ -25,6 +29,12 @@ public class StudentCardApplet extends Applet {
     public static final byte INS_GET_STATUS     = (byte) 0x50;
     public static final byte INS_LOGOUT         = (byte) 0x60;
 
+    // University area codes (P1 parameter for CHECK_ACCESS)
+    public static final byte AREA_LIBRARY             = (byte) 0x01;
+    public static final byte AREA_CLASSROOM           = (byte) 0x02;
+    public static final byte AREA_SERVER_ROOM         = (byte) 0x03;
+    public static final byte AREA_ADMINISTRATION_ROOM = (byte) 0x04;
+
     // Default Applet AID (hex: F0 00 00 00 01 01)
     public static final String AID_HEX = "F00000000101";
 
@@ -33,7 +43,7 @@ public class StudentCardApplet extends Applet {
     public static final byte PIN_SIZE      = (byte) 4;
 
     // Custom / ISO 7816-4 Status Words
-    public static final short SW_AUTH_FAILED_BASE   = (short) 0x63C0;
+    public static final short SW_AUTH_FAILED_BASE    = (short) 0x63C0;
     public static final short SW_AUTH_METHOD_BLOCKED = (short) 0x6983;
 
     // Default demonstration PIN: "1234" (ASCII bytes) — used only at installation
@@ -49,6 +59,18 @@ public class StudentCardApplet extends Applet {
     private static final byte[] MID_TRIES = {
         ';','T','R','I','E','S','='
     };
+
+    // Protected demonstration student data (exposed only after PIN authentication)
+    private static final byte[] STUDENT_INFO = {
+        'I','D','=','U','S','T','H','B','-','2','0','2','6','-','0','0','0','1',';',
+        'N','A','M','E','=','D','e','m','o',' ','S','t','u','d','e','n','t',';',
+        'T','Y','P','E','=','U','N','I','V','E','R','S','I','T','Y','_','S','T','U','D','E','N','T',';',
+        'S','T','A','T','U','S','=','A','C','T','I','V','E'
+    };
+
+    // Access decision responses
+    private static final byte[] ACCESS_ALLOWED = { 'A','L','L','O','W','E','D' };
+    private static final byte[] ACCESS_DENIED  = { 'D','E','N','I','E','D' };
 
     // Java Card OwnerPIN managing PIN storage, verification, and retry counter
     private final OwnerPIN pin;
@@ -101,6 +123,15 @@ public class StudentCardApplet extends Applet {
             case INS_VERIFY_PIN:
                 handleVerifyPin(apdu);
                 break;
+            case INS_CHANGE_PIN:
+                handleChangePin(apdu);
+                break;
+            case INS_GET_STUDENT_ID:
+                handleGetStudentId(apdu);
+                break;
+            case INS_CHECK_ACCESS:
+                handleCheckAccess(apdu);
+                break;
             case INS_GET_STATUS:
                 handleGetStatus(apdu);
                 break;
@@ -109,6 +140,19 @@ public class StudentCardApplet extends Applet {
                 break;
             default:
                 ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);
+        }
+    }
+
+    /**
+     * Security gate for all protected commands.
+     * Throws 0x6983 if the card is blocked, or 0x6982 if not authenticated.
+     */
+    private void requireAuthenticated() {
+        if (pin.getTriesRemaining() == (byte) 0) {
+            ISOException.throwIt(SW_AUTH_METHOD_BLOCKED);
+        }
+        if (!pin.isValidated()) {
+            ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
     }
 
@@ -138,13 +182,106 @@ public class StudentCardApplet extends Applet {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
 
-        if (!pin.check(buffer, ISO7816.OFFSET_CDATA, PIN_SIZE)) {
+        boolean matched = pin.check(buffer, ISO7816.OFFSET_CDATA, PIN_SIZE);
+        Util.arrayFillNonAtomic(buffer, ISO7816.OFFSET_CDATA, PIN_SIZE, (byte) 0);
+
+        if (!matched) {
             byte triesRemaining = pin.getTriesRemaining();
             if (triesRemaining == (byte) 0) {
                 ISOException.throwIt(SW_AUTH_METHOD_BLOCKED);
             }
             ISOException.throwIt((short) (SW_AUTH_FAILED_BASE | (triesRemaining & 0x0F)));
         }
+    }
+
+    /**
+     * CHANGE_PIN (INS 0x24):
+     * Requires prior authentication (0x6982 if not authenticated, 0x6983 if blocked).
+     * Expects 8 bytes in CData: <4-digit old PIN><4-digit new PIN>.
+     * - Rejects malformed lengths or non-digit bytes with 0x6A80 without consuming tries.
+     * - Re-verifies old PIN via OwnerPIN.check() (0x63Cx / 0x6983 on mismatch).
+     * - Updates PIN via OwnerPIN.update() (which also clears the validated flag so the
+     *   holder must authenticate with the new PIN).
+     */
+    private void handleChangePin(APDU apdu) {
+        requireAuthenticated();
+
+        byte[] buffer = apdu.getBuffer();
+        short expectedLen = (short) (PIN_SIZE * 2);
+        short lc = (short) (buffer[ISO7816.OFFSET_LC] & 0xFF);
+        short bytesRead = apdu.setIncomingAndReceive();
+
+        if (lc != expectedLen || bytesRead != expectedLen) {
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        }
+
+        short oldPinOffset = ISO7816.OFFSET_CDATA;
+        short newPinOffset = (short) (ISO7816.OFFSET_CDATA + PIN_SIZE);
+
+        if (!isValidNumericPin(buffer, oldPinOffset, PIN_SIZE)
+                || !isValidNumericPin(buffer, newPinOffset, PIN_SIZE)) {
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        }
+
+        if (!pin.check(buffer, oldPinOffset, PIN_SIZE)) {
+            Util.arrayFillNonAtomic(buffer, oldPinOffset, expectedLen, (byte) 0);
+            byte triesRemaining = pin.getTriesRemaining();
+            if (triesRemaining == (byte) 0) {
+                ISOException.throwIt(SW_AUTH_METHOD_BLOCKED);
+            }
+            ISOException.throwIt((short) (SW_AUTH_FAILED_BASE | (triesRemaining & 0x0F)));
+        }
+
+        pin.update(buffer, newPinOffset, PIN_SIZE);
+        Util.arrayFillNonAtomic(buffer, oldPinOffset, expectedLen, (byte) 0);
+    }
+
+    /**
+     * GET_STUDENT_ID (INS 0x30):
+     * Requires authentication. Returns demonstration student identification fields.
+     */
+    private void handleGetStudentId(APDU apdu) {
+        requireAuthenticated();
+
+        byte[] buffer = apdu.getBuffer();
+        short len = (short) STUDENT_INFO.length;
+        Util.arrayCopyNonAtomic(STUDENT_INFO, (short) 0, buffer, (short) 0, len);
+        apdu.setOutgoingAndSend((short) 0, len);
+    }
+
+    /**
+     * CHECK_ACCESS (INS 0x40):
+     * Requires authentication. Enforces on-card access policy based on P1 area code:
+     *   0x01 LIBRARY             -> ALLOWED
+     *   0x02 CLASSROOM           -> ALLOWED
+     *   0x03 SERVER_ROOM         -> DENIED
+     *   0x04 ADMINISTRATION_ROOM -> DENIED
+     *   Any other P1             -> 0x6A80 (SW_WRONG_DATA)
+     */
+    private void handleCheckAccess(APDU apdu) {
+        requireAuthenticated();
+
+        byte[] buffer = apdu.getBuffer();
+        byte areaCode = buffer[ISO7816.OFFSET_P1];
+        byte[] decision;
+
+        switch (areaCode) {
+            case AREA_LIBRARY:
+            case AREA_CLASSROOM:
+                decision = ACCESS_ALLOWED;
+                break;
+            case AREA_SERVER_ROOM:
+            case AREA_ADMINISTRATION_ROOM:
+                decision = ACCESS_DENIED;
+                break;
+            default:
+                ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+                return;
+        }
+
+        short len = (short) decision.length;
+        Util.arrayCopyNonAtomic(decision, (short) 0, buffer, (short) 0, len);
+        apdu.setOutgoingAndSend((short) 0, len);
     }
 
     /**
@@ -179,10 +316,7 @@ public class StudentCardApplet extends Applet {
 
     /**
      * Clears the OwnerPIN validated flag ONLY if currently validated.
-     * Note: In Java Card OwnerPIN, calling reset() while validated clears the validated flag
-     * (and triesRemaining is already at PIN_TRY_LIMIT after a successful check()).
-     * Calling reset() when unauthenticated is avoided so a reduced try counter or blocked state
-     * is never altered.
+     * Preserves any decremented retry counter or blocked state.
      */
     private void clearAuthenticationSession() {
         if (pin.isValidated()) {
