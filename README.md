@@ -17,8 +17,16 @@ This project implements a genuine Java Card applet (`StudentCardApplet`) running
 | **Stage 1** | Maven, jCardSim, devcontainer, `StudentCardApplet` lifecycle & basic APDU | `tp7-stage-1` | Verified (3/3 tests passed in GitHub Actions) |
 | **Stage 2** | `OwnerPIN` auth (`1234`), 3-try counter, blocking (`0x6983`), logout, deselection | `tp7-stage-2` | Verified in Codespaces (12/12 tests passed) |
 | **Stage 3** | `GET_STUDENT_ID`, `CHECK_ACCESS`, `CHANGE_PIN`, 24 JUnit tests | `tp7-stage-3` | Verified in Codespaces (24/24 tests passed) |
-| **Stage 4** | `SmartCardSimulator`, `DemoRunner`, `WebDemoServer`, browser UI, 42 JUnit tests | *(pending verification)* | Implemented on `main` — awaiting `./run-tests.sh` & live Codespaces check |
-| **Stage 5** | Full documentation, architecture diagram, French report, screenshots, ZIP archive | — | Pending |
+| **Stage 4** | `SmartCardSimulator`, `DemoRunner`, `WebDemoServer`, browser UI, 42 JUnit tests | `tp7-stage-4` | Verified in Codespaces (42/42 tests + CLI + Port 8080 UI) |
+| **Stage 5** | Security hardening (`.gitignore`, XSS-safe DOM, 4 KB HTTP limit), 44 JUnit tests, French report (`docs/rapport/RAPPORT_TP7.md`), demo guide (`docs/DEMO.md`), submission packager | *(pending verification)* | Implemented on `main` — awaiting `./run-tests.sh` & archive check |
+
+---
+
+## Documentation & Submission Guides
+
+- **French University Project Report:** `docs/rapport/RAPPORT_TP7.md`
+- **Codespaces Demonstration Guide:** `docs/DEMO.md`
+- **Stage Specifications:** `docs/STAGE3_PLAN.md`, `docs/STAGE4_PLAN.md`
 
 ---
 
@@ -31,23 +39,29 @@ TP7_Secure_Student_Smart_Card/
 ├── .github/workflows/
 │   └── ci.yml                         # Optional GitHub Actions CI
 ├── docs/
+│   ├── DEMO.md                        # Step-by-step Codespaces demonstration guide
 │   ├── STAGE3_PLAN.md                 # Stage 3 APDU specification & test checklist
-│   └── STAGE4_PLAN.md                 # Stage 4 architecture, endpoints & test plan
+│   ├── STAGE4_PLAN.md                 # Stage 4 architecture, endpoints & test plan
+│   └── rapport/
+│       └── RAPPORT_TP7.md             # Full French university project report
+├── scripts/
+│   └── package-submission.sh          # Reproducible clean ZIP archive builder
 ├── src/
 │   ├── main/
 │   │   ├── java/com/usthb/smartcard/
 │   │   │   ├── StudentCardApplet.java # Real Java Card applet (OwnerPIN + APDU handler)
 │   │   │   ├── SmartCardSimulator.java# jCardSim host wrapper (real CommandAPDU/ResponseAPDU)
-│   │   │   ├── DemoRunner.java        # Command-line demonstration
-│   │   │   └── WebDemoServer.java     # JDK 17 HTTP server + REST API
+│   │   │   ├── DemoRunner.java        # 21-step command-line demonstration
+│   │   │   └── WebDemoServer.java     # JDK 17 HTTP server + REST API (4 KB body cap)
 │   │   └── resources/web/
 │   │       ├── index.html             # Interactive university smart-card dashboard
 │   │       ├── style.css              # Dashboard styling
-│   │       └── app.js                 # Browser client calling WebDemoServer REST API
+│   │       └── app.js                 # XSS-hardened browser client calling WebDemoServer
 │   └── test/java/com/usthb/smartcard/
 │       ├── StudentCardAppletTest.java # 24 JUnit 5 applet tests (Stages 1–3)
 │       ├── SmartCardSimulatorTest.java# 10 JUnit 5 simulator tests (Stage 4)
-│       └── WebDemoServerTest.java     # 8 JUnit 5 HTTP integration tests (Stage 4)
+│       └── WebDemoServerTest.java     # 10 JUnit 5 HTTP integration tests (Stages 4–5)
+├── .gitignore                         # Excludes target/, IDE/OS files, logs, *.zip
 ├── pom.xml                            # Java 17, com.klinec:jcardsim:3.0.5.11, JUnit 5.10.2
 ├── run-tests.sh                       # Free local / Codespaces test runner script
 └── README.md
@@ -57,7 +71,7 @@ TP7_Secure_Student_Smart_Card/
 
 ## Quick Start in GitHub Codespaces (Free, Browser-Only)
 
-### 1. Run the Complete Automated Test Suite (42 Tests)
+### 1. Run the Complete Automated Test Suite (44 Tests)
 
 ```bash
 git pull origin main
@@ -65,7 +79,7 @@ chmod +x run-tests.sh
 ./run-tests.sh
 ```
 
-Expected output: `Tests run: 42, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`.
+Expected output: `Tests run: 44, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`.
 
 ### 2. Run the Command-Line Demonstration (`DemoRunner`)
 
@@ -79,13 +93,22 @@ mvn -q compile exec:java -Dexec.mainClass="com.usthb.smartcard.DemoRunner"
 mvn -q compile exec:java -Dexec.mainClass="com.usthb.smartcard.WebDemoServer"
 ```
 
-Codespaces automatically forwards port **`8080`** (`Smart Card Web Demo`). Click **Open in Browser** when prompted (or open the **Ports** tab → port `8080` → globe icon).
+Codespaces automatically forwards port **`8080`** (`Smart Card Web Demo`). Click **Open in Browser** when prompted (or open the **Ports** tab → port `8080` → globe icon). See `docs/DEMO.md` for the full demonstration walkthrough.
+
+### 4. Build a Clean Submission ZIP Archive
+
+```bash
+chmod +x scripts/package-submission.sh
+./scripts/package-submission.sh
+```
+
+Creates `TP7_Secure_Student_Smart_Card_Submission.zip` from tracked Git files only (automatically excluding `target/`, `.git/`, temporary files, and secrets) and prints a verified file listing.
 
 ---
 
 ## REST API Endpoints (`WebDemoServer`)
 
-Every endpoint executes real ISO 7816-4 APDUs against the live `StudentCardApplet` inside jCardSim. PIN values are never logged and are masked as `**` in `commandHex`.
+Every endpoint executes real ISO 7816-4 APDUs against the live `StudentCardApplet` inside jCardSim. PIN values are never logged and are masked as `**` in `commandHex`. Request bodies larger than `4096` bytes are rejected with `HTTP 413`.
 
 | Method | Endpoint | Request Body | Underlying APDU |
 |---|---|---|---|
