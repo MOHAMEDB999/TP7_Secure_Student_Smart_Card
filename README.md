@@ -18,15 +18,20 @@ This project implements a genuine Java Card applet (`StudentCardApplet`) running
 | **Stage 2** | `OwnerPIN` auth (`1234`), 3-try counter, blocking (`0x6983`), logout, deselection | `tp7-stage-2` | Verified in Codespaces (12/12 tests passed) |
 | **Stage 3** | `GET_STUDENT_ID`, `CHECK_ACCESS`, `CHANGE_PIN`, 24 JUnit tests | `tp7-stage-3` | Verified in Codespaces (24/24 tests passed) |
 | **Stage 4** | `SmartCardSimulator`, `DemoRunner`, `WebDemoServer`, browser UI, 42 JUnit tests | `tp7-stage-4` | Verified in Codespaces (42/42 tests + CLI + Port 8080 UI) |
-| **Stage 5** | Security hardening (`.gitignore`, XSS-safe DOM, 4 KB HTTP limit), 44 JUnit tests, French report (`docs/rapport/RAPPORT_TP7.md`), demo guide (`docs/DEMO.md`), submission packager | *(pending verification)* | Implemented on `main` — awaiting `./run-tests.sh` & archive check |
+| **Stage 5** | Security hardening (`.gitignore`, XSS-safe DOM, 4 KB HTTP limit), 44 JUnit tests, French report, demo & video guides, submission packager | `tp7-stage-5` | Verified in Codespaces (44/44 tests + 42-entry clean ZIP) |
 
 ---
 
-## Documentation & Submission Guides
+## Final Offline Submission Contents
 
-- **French University Project Report:** `docs/rapport/RAPPORT_TP7.md`
+The repository is structured for direct offline evaluation by a professor:
+
+- **French Academic Report:** `docs/rapport/RAPPORT_TP7.md` (16 complete sections, cover page with editable placeholders, architecture & APDU tables, 15 numbered figure references, and explicit jCardSim vs. physical hardware limitations).
+- **Screenshots Directory & Capture Checklist:** `docs/rapport/images/README.md` (exact filenames `01_repository_structure.png` through `15_cli_demo_runner_output.png` plus instructions to export `docs/rapport/RAPPORT_TP7.pdf`).
 - **Codespaces Demonstration Guide:** `docs/DEMO.md`
+- **5–8 Minute Screen-Recording Script:** `docs/VIDEO_DEMO_GUIDE.md`
 - **Stage Specifications:** `docs/STAGE3_PLAN.md`, `docs/STAGE4_PLAN.md`
+- **Clean ZIP Submission Packager:** `scripts/package-submission.sh`
 
 ---
 
@@ -40,10 +45,13 @@ TP7_Secure_Student_Smart_Card/
 │   └── ci.yml                         # Optional GitHub Actions CI
 ├── docs/
 │   ├── DEMO.md                        # Step-by-step Codespaces demonstration guide
+│   ├── VIDEO_DEMO_GUIDE.md            # 5–8 minute screen-recording script
 │   ├── STAGE3_PLAN.md                 # Stage 3 APDU specification & test checklist
 │   ├── STAGE4_PLAN.md                 # Stage 4 architecture, endpoints & test plan
 │   └── rapport/
-│       └── RAPPORT_TP7.md             # Full French university project report
+│       ├── RAPPORT_TP7.md             # Full French academic project report
+│       └── images/
+│           └── README.md              # 15-screenshot capture checklist & PDF export guide
 ├── scripts/
 │   └── package-submission.sh          # Reproducible clean ZIP archive builder
 ├── src/
@@ -75,8 +83,7 @@ TP7_Secure_Student_Smart_Card/
 
 ```bash
 git pull origin main
-chmod +x run-tests.sh
-./run-tests.sh
+bash run-tests.sh
 ```
 
 Expected output: `Tests run: 44, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`.
@@ -93,13 +100,17 @@ mvn -q compile exec:java -Dexec.mainClass="com.usthb.smartcard.DemoRunner"
 mvn -q compile exec:java -Dexec.mainClass="com.usthb.smartcard.WebDemoServer"
 ```
 
-Codespaces automatically forwards port **`8080`** (`Smart Card Web Demo`). Click **Open in Browser** when prompted (or open the **Ports** tab → port `8080` → globe icon). See `docs/DEMO.md` for the full demonstration walkthrough.
+Codespaces automatically forwards port **`8080`** (`Smart Card Web Demo`). Click **Open in Browser** when prompted (or open the **Ports** tab → port `8080` → globe icon). Follow `docs/DEMO.md` for live testing or `docs/VIDEO_DEMO_GUIDE.md` for recording a 5–8 minute demonstration.
 
-### 4. Build a Clean Submission ZIP Archive
+### 4. Finalize Screenshots, Export PDF, and Build the Submission ZIP
+
+1. Capture the 15 real screenshots listed in `docs/rapport/images/README.md` and save them in `docs/rapport/images/`.
+2. Fill in the editable cover-page placeholders in `docs/rapport/RAPPORT_TP7.md`.
+3. Export `docs/rapport/RAPPORT_TP7.pdf` (using VS Code **Markdown PDF** or `pandoc`, as detailed in `docs/rapport/images/README.md`).
+4. Commit your screenshots and PDF, then generate the clean submission ZIP:
 
 ```bash
-chmod +x scripts/package-submission.sh
-./scripts/package-submission.sh
+bash scripts/package-submission.sh
 ```
 
 Creates `TP7_Secure_Student_Smart_Card_Submission.zip` from tracked Git files only (automatically excluding `target/`, `.git/`, temporary files, and secrets) and prints a verified file listing.
