@@ -1,0 +1,30 @@
+name: TP7 Java Card CI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'tp7-stage-*' ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Verify Java and Maven versions
+        run: |
+          java -version
+          mvn -version
+
+      - name: Compile and run JUnit tests with jCardSim
+        run: mvn -B test
