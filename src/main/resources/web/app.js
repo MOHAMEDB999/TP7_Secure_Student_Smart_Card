@@ -55,20 +55,39 @@ function updateCardStatus(statusStr) {
   }
 }
 
+function createTextCell(text, className) {
+  const td = document.createElement("td");
+  if (className) {
+    td.className = className;
+  }
+  td.textContent = text;
+  return td;
+}
+
+function createCodeCell(text, className) {
+  const td = document.createElement("td");
+  if (className) {
+    td.className = className;
+  }
+  const code = document.createElement("code");
+  code.textContent = text;
+  td.appendChild(code);
+  return td;
+}
+
 function appendApduLog(operation, payload) {
   const tbody = el("apduLogBody");
   const tr = document.createElement("tr");
   const time = new Date().toLocaleTimeString();
   const swClass = payload.success ? "sw-ok" : "sw-err";
 
-  tr.innerHTML = `
-    <td>${time}</td>
-    <td>${operation}</td>
-    <td><code>${payload.commandHex || ""}</code></td>
-    <td><code>${payload.responseData || "—"}</code></td>
-    <td class="${swClass}"><code>${payload.swHex || "ERR"}</code></td>
-    <td>${payload.swMeaning || payload.error || ""}</td>
-  `;
+  tr.appendChild(createTextCell(time));
+  tr.appendChild(createTextCell(operation));
+  tr.appendChild(createCodeCell(payload.commandHex || ""));
+  tr.appendChild(createCodeCell(payload.responseData || "—"));
+  tr.appendChild(createCodeCell(payload.swHex || "ERR", swClass));
+  tr.appendChild(createTextCell(payload.swMeaning || payload.error || ""));
+
   tbody.prepend(tr);
 }
 
@@ -217,7 +236,7 @@ el("btnGetStudent").addEventListener("click", getStudentInfo);
 el("btnLogout").addEventListener("click", logout);
 el("btnResetCard").addEventListener("click", resetCard);
 el("btnWarmReset").addEventListener("click", warmReset);
-el("btnClearLog").addEventListener("click", () => { el("apduLogBody").innerHTML = ""; });
+el("btnClearLog").addEventListener("click", () => { el("apduLogBody").replaceChildren(); });
 
 document.querySelectorAll(".btn-area").forEach((btn) => {
   btn.addEventListener("click", () => checkAccess(btn.dataset.area));
